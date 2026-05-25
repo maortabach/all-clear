@@ -17,31 +17,6 @@ all-clear/
 └── README.md              ← this file
 ```
 
-## Step 1 — Firebase setup (one-time, free)
-
-The app syncs between phones using Firebase Realtime Database (Google's free tier). You set this up once and never touch it again.
-
-1. Go to https://console.firebase.google.com and create a project.
-2. In the left sidebar: **Databases & Storage → Realtime Database → Create database**. Pick any region, start in test mode.
-3. Go to **Settings (gear icon) → Project settings → Your apps → </> Web**. Register the app and copy the `firebaseConfig` values.
-4. In `index.html`, find the `FIREBASE_CONFIG` object near the top of the `<script>` section and paste your values in.
-5. In the Realtime Database **Rules** tab, publish these rules so both phones can read and write:
-
-```json
-{
-  "rules": {
-    ".read": true,
-    ".write": true
-  }
-}
-```
-
-The config being in the HTML is normal and safe for Firebase web apps — your data is protected by the rules, not by hiding the config. For a private household checklist with no sensitive data this is completely fine.
-
-## Step 2 — Get it onto the internet (free, HTTPS required)
-
-Apple requires HTTPS for geolocation and "Add to Home Screen" to work properly.
-
 ### GitHub Pages (recommended)
 
 1. Create a free account at https://github.com.
@@ -52,13 +27,7 @@ Apple requires HTTPS for geolocation and "Add to Home Screen" to work properly.
 
 To update later: go to the repo, click the file, click the pencil icon to edit — or use **Add file → Upload files** to replace files. GitHub Pages rebuilds in ~30 seconds.
 
-### Netlify Drop (alternative, even simpler)
-
-1. Go to https://app.netlify.com/drop
-2. Drag the entire `all-clear` folder onto the page.
-3. Netlify gives you a URL like `https://random-name-123.netlify.app`. That's your app.
-
-## Step 3 — Install it on each iPhone
+## Step 1 — Install it on each iPhone
 
 1. On the iPhone, open **Safari** (must be Safari — Chrome on iOS won't install PWAs).
 2. Go to your URL.
@@ -68,7 +37,7 @@ To update later: go to the repo, click the file, click the pencil icon to edit �
 
 You'll see the icon on the home screen. Tapping it opens it full-screen with no browser chrome. Repeat on the second iPhone.
 
-## Step 4 — One-time setup on each phone
+## Step 2 — One-time setup on each phone
 
 **Both phones need to do this independently** — home location is per-device, not synced.
 
