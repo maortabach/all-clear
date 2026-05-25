@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0A84FF">
+
+  <!-- iOS PWA meta tags so it feels like a native app on home screen -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="All Clear">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+  <!-- Web App Manifest (used by Android too if you ever share it) -->
+  <link rel="manifest" href="manifest.webmanifest">
+
+  <title>All Clear</title>
+
+  <!-- ============================================================
+    FIREBASE SDK — loaded from Google's CDN, no npm / build step.
+    These two scripts give us the Firebase "app" core and the
+    "database" module for Realtime Database.
+    The "compat" builds let us use the classic firebase.xxx() API
+    which is easier to read than the newer modular syntax.
+  ============================================================ -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+
+  <style>
+    /* ---------- THEME VARIABLES ---------- */
+    /* These let us swap colors for light/dark mode by changing one variable. */
+    :root {
+      --bg: #f2f2f7;
+      --card: #ffffff;
+      --text: #1c1c1e;
+      --muted: #8e8e93;
+      --accent: #0A84FF;
+      --success: #34C759;
+      --danger: #FF453A;
+      --border: rgba(0,0,0,0.08);
+      --shadow: 0 1px 2px rgba(0,0,0,0.05);
+    }
+
+    /* When the OS is in dark mode (or user toggles it), use these instead */
+    html[data-theme="dark"], html[data-theme="auto"] {
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      html[data-theme="auto"] {
+        --bg: #000000;
+        --card: #1c1c1e;
+        --text: #ffffff;
+        --muted: #98989f;
+        --border: rgba(255,255,255,0.08);
+        --shadow: none;
+      }
+    }
+    html[data-theme="dark"] {
+      --bg: #000000;
+      --card: #1c1c1e;
+      --text: #ffffff;
+      --muted: #98989f;
+      --border: rgba(255,255,255,0.08);
+      --shadow: none;
+    }
+
+    /* ---------- BASE STYLES ---------- */
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      /* Respect the iPhone safe areas (notch / home indicator) */
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    .app {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 16px 16px 120px 16px;
+    }
+
+    /* ---------- HEADER ---------- */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 4px 20px 4px;
+    }
+    header h1 {
+      font-size: 28px;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.02em;
+    }
+    header .subtitle {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 2px;
+    }
+    .theme-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      font-size: 18px;
+      cursor: pointer;
+      color: var(--text);
+    }
+
+    /* ---------- SYNC STATUS DOT ---------- */
+    /*
+      A small coloured circle next to the app title.
+        grey  = connecting to Firebase (first few seconds)
+        green = connected and in sync
+        red   = offline — changes are queued locally and will
+                sync automatically when the connection returns
+    */
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);    /* grey while connecting */
+      flex-shrink: 0;
+      transition: background 0.5s;
+    }
+    .sync-dot.online  { background: var(--success); } /* green  */
+    .sync-dot.offline { background: var(--danger);  } /* red    */
+
+    /* ---------- BANNER (shown when all toggles are confirmed) ---------- */
+    .banner {
+      background: var(--success);
+      color: white;
+      padding: 14px 16px;
+      border-radius: 14px;
+      margin-bottom: 16px;
+      display: none;
+      font-weight: 600;
+      text-align: center;
+    }
+    .banner.visible { display: block; }
+
+    /* ---------- CARD (group of items) ---------- */
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin: 0;
+      padding: 16px 16px 8px 16px;
+    }
+
+    /* ---------- ITEM ROW ---------- */
+    .row {
+      display: flex;
+      align-items: center;
+      padding: 14px 16px;
+      border-top: 1px solid var(--border);
+      gap: 12px;
+    }
+    .row:first-of-type { border-top: none; }
+
+    .row .emoji {
+      font-size: 24px;
+      width: 32px;
+      text-align: center;
+    }
+    .row .label-group {
+      flex: 1;
+      min-width: 0;
+    }
+    .row .label {
+      font-size: 17px;
+      font-weight: 500;
+    }
+    .row .sublabel {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .row.confirmed .label { color: var(--success); }
+
+    /* ---------- iOS-STYLE TOGGLE SWITCH ---------- */
+    /* Hide the actual checkbox input and style a span as the visual switch */
+    .toggle {
+      position: relative;
+      display: inline-block;
+      width: 51px;
+      height: 31px;
+      flex-shrink: 0;
+    }
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .toggle .slider {
+      position: absolute;
+      inset: 0;
+      background-color: #e9e9eb;
+      border-radius: 31px;
+      transition: background-color 0.2s;
+      cursor: pointer;
+    }
+    html[data-theme="dark"] .toggle .slider,
+    html[data-theme="auto"] .toggle .slider {
+      background-color: #39393d;
+    }
+    @media (prefers-color-scheme: dark) {
+      html[data-theme="auto"] .toggle .slider { background-color: #39393d; }
+    }
+    .toggle .slider::before {
+      content: "";
+      position: absolute;
+      width: 27px;
+      height: 27px;
+      left: 2px;
+      top: 2px;
+      background: white;
+      border-radius: 50%;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+      transition: transform 0.2s;
+    }
+    .toggle input:checked + .slider {
+      background-color: var(--success);
+    }
+    .toggle input:checked + .slider::before {
+      transform: translateX(20px);
+    }
+
+    /* ---------- BIG ACTION BUTTONS ---------- */
+    .big-button {
+      display: block;
+      width: 100%;
+      padding: 16px;
+      border-radius: 14px;
+      border: none;
+      font-size: 17px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 12px;
+      transition: opacity 0.15s;
+    }
+    .big-button:active { opacity: 0.7; }
+    .big-button.primary {
+      background: var(--accent);
+      color: white;
+    }
+    .big-button.secondary {
+      background: var(--card);
+      color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    .big-button.danger {
+      background: var(--card);
+      color: var(--danger);
+      border: 1px solid var(--border);
+    }
+
+    /* Footer area for I'm Home + meta info */
+    footer {
+      margin-top: 24px;
+    }
+    .meta {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 12px;
+      line-height: 1.5;
+    }
+
+    /* ---------- EDIT MODE ---------- */
+    /* When editing the items list, show extra buttons */
+    .edit-only { display: none; }
+    body.editing .edit-only { display: inline-flex; }
+    body.editing .toggle { display: none; }
+
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--danger);
+      font-size: 22px;
+      padding: 4px 8px;
+      cursor: pointer;
+    }
+
+    /* ---------- MODAL (for adding new items / setting home) ---------- */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.4);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-backdrop.visible { display: flex; }
+    .modal {
+      background: var(--card);
+      width: 100%;
+      max-width: 500px;
+      border-radius: 14px 14px 0 0;
+      padding: 20px 16px calc(20px + env(safe-area-inset-bottom)) 16px;
+    }
+    .modal h3 {
+      margin: 0 0 16px 0;
+      font-size: 20px;
+    }
+    .modal label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin: 12px 0 4px 0;
+    }
+    .modal input {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 16px;
+      font-family: inherit;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+
+    <!-- ===== HEADER ===== -->
+    <header>
+      <div>
+        <!-- Title row: app name + small sync dot side by side -->
+        <div class="title-row">
+          <h1>All Clear</h1>
+          <!--
+            Sync dot colour:
+              grey  = connecting to Firebase
+              green = online and in sync
+              red   = offline (changes queue locally, sync when back online)
+          -->
+          <span id="sync-dot" class="sync-dot" title="Sync status"></span>
+        </div>
+        <!-- Subtitle usually says "Heading out checklist".
+             Briefly shows "Partner updated ✓" etc. then reverts. -->
+        <div class="subtitle" id="subtitle">Heading out checklist</div>
+      </div>
+      <button class="theme-btn" id="theme-btn" title="Toggle theme">◐</button>
+    </header>
+
+    <!-- Green banner when everything is confirmed -->
+    <div class="banner" id="all-set-banner">All set, safe travels.</div>
+
+    <!-- ===== CHECKLIST ===== -->
+    <div class="card">
+      <h2>Before leaving</h2>
+      <div id="items"><!-- rows injected by JS --></div>
+    </div>
+
+    <!-- ===== EDIT / ADD ROW ===== -->
+    <button class="big-button secondary" id="edit-btn">Edit list</button>
+    <button class="big-button secondary edit-only" id="add-btn">+ Add item</button>
+
+    <!-- ===== HOME LOCATION ===== -->
+    <button class="big-button secondary" id="set-home-btn">Set this location as home</button>
+
+    <!-- ===== I'M HOME (reset) ===== -->
+    <footer>
+      <button class="big-button primary" id="reset-btn">I'm Home — Reset All</button>
+      <div class="meta" id="meta">
+        Tap "Set this location as home" once at home.<br>
+        Then opening the app within 100m of home auto-resets.
+      </div>
+    </footer>
+  </div>
+
+  <!-- ===== ADD ITEM MODAL ===== -->
+  <div class="modal-backdrop" id="add-modal">
+    <div class="modal">
+      <h3>Add item</h3>
+      <label>Emoji (optional)</label>
+      <input type="text" id="new-emoji" maxlength="2" placeholder="🪟">
+      <label>Name</label>
+      <input type="text" id="new-name" placeholder="Window">
+      <label>Action</label>
+      <input type="text" id="new-action" placeholder="Closed">
+      <div style="display:flex; gap:8px; margin-top:16px;">
+        <button class="big-button secondary" id="cancel-add" style="margin:0;">Cancel</button>
+        <button class="big-button primary" id="confirm-add" style="margin:0;">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ============================================================
+    //  ALL CLEAR — household leaving-home checklist
+    //  v2: adds live sync between both iPhones via Firebase
+    //      Realtime Database. A change on one phone (toggle, reset,
+    //      add/remove item) appears on the other within ~1 second.
+    // ============================================================
+
+
+    // ============================================================
+    //  STEP 1 — PASTE YOUR FIREBASE CONFIG HERE
+    //
+    //  How to get these values:
+    //  1. Go to https://console.firebase.google.com
+    //  2. Click "Add project" → give it a name → continue through
+    //     the setup wizard (you can turn off Analytics)
+    //  3. In the left sidebar: click the gear icon → "Project settings"
+    //  4. Scroll to "Your apps" → click the </> (Web) button
+    //  5. Give the app a nickname (e.g. "All Clear") → "Register app"
+    //  6. Firebase shows you a firebaseConfig object — copy the
+    //     values from it into the object below.
+    //
+    //  Security note: exposing this config in public HTML is normal
+    //  and safe for Firebase web apps. The config is not a secret —
+    //  your data is protected by Firebase Security Rules (see Step 3
+    //  below). For a private household checklist this is totally fine.
+    // ============================================================
+    const FIREBASE_CONFIG = {
+      apiKey:            "AIzaSyBa_JOJuVcR7B3WSm9AvdldtpVnGo8XyJM",
+      authDomain:        "all-clear-18ec0.firebaseapp.com",
+      databaseURL:       "https://all-clear-18ec0-default-rtdb.firebaseio.com",
+      projectId:         "all-clear-18ec0",
+      storageBucket:     "all-clear-18ec0.firebasestorage.app",
+      messagingSenderId: "908441435161",
+      appId:             "1:908441435161:web:67ea1713a6d68b25b5fe88"
+    };
+
+    // ============================================================
+    //  STEP 2 — ENABLE REALTIME DATABASE
+    //
+    //  In the Firebase console left sidebar:
+    //  Build → Realtime Database → "Create database"
+    //  → Choose any region → "Next"
+    //  → Start in "test mode" → "Enable"
+    //
+    //  Then copy the databaseURL shown (looks like:
+    //    https://your-project-default-rtdb.firebaseio.com )
+    //  and paste it as the databaseURL value above.
+    //
+    // ============================================================
+    //  STEP 3 — SET SECURITY RULES (open for both phones)
+    //
+    //  In Realtime Database → "Rules" tab, replace everything with:
+    //
+    //  {
+    //    "rules": {
+    //      ".read": true,
+    //      ".write": true
+    //    }
+    //  }
+    //
+    //  Then click "Publish". This lets both phones read and write
+    //  freely. Since the data is just toggle states (nothing
+    //  sensitive), open rules are fine for a private household app.
+    // ============================================================
+
+    // Initialize Firebase with our project config
+    firebase.initializeApp(FIREBASE_CONFIG);
+    const db = firebase.database();
+
+    // Both phones read/write to this same path in the cloud.
+    // 'household/items' is just a name — feel free to rename it.
+    const ITEMS_REF = db.ref('household/items');
+
+
+    // ---------- DEFAULTS ----------
+    // The starter list, only used the very first time the app runs.
+    // After that, your edits are saved in localStorage AND Firebase.
+    const DEFAULT_ITEMS = [
+      { id: 'boiler',  emoji: '♨️', name: 'Boiler',  action: 'Off',    done: false },
+      { id: 'tv',      emoji: '📺', name: 'TV',      action: 'Off',    done: false },
+      { id: 'scooter', emoji: '🛴', name: 'Scooter', action: 'Off',    done: false },
+      { id: 'ac',      emoji: '❄️', name: 'AC',      action: 'Off',    done: false },
+      { id: 'water',   emoji: '🚰', name: 'Water',   action: 'Off',    done: false },
+      { id: 'door',    emoji: '🔒', name: 'Door',    action: 'Locked', done: false },
+    ];
+
+    // ---------- STATE HELPERS ----------
+    // Tiny helpers to read/write JSON in localStorage.
+    // localStorage is used as a fast local cache / offline fallback.
+    // Firebase is the shared source of truth between the two phones.
+    const load = (key, fallback) => {
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+      catch { return fallback; }
+    };
+    const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+    // ---------- LOAD STATE ----------
+    let items = load('items', DEFAULT_ITEMS);
+    let home  = load('home',  null);   // { lat, lng } once set — local per phone, not synced
+    let theme = load('theme', 'auto'); // 'auto' | 'light' | 'dark' — local per phone, not synced
+
+    // ---------- saveAndSync ----------
+    // Call this instead of save('items', …) for any items change.
+    // Writes to localStorage immediately (fast, works offline) AND
+    // pushes to Firebase so the other phone picks it up in ~1 second.
+    // If offline, Firebase queues the write and sends it when
+    // the connection comes back — no data is ever lost.
+    function saveAndSync() {
+      save('items', items);
+      ITEMS_REF.set(items); // replaces the whole array in the cloud
+    }
+
+
+    // ---------- THEME ----------
+    function applyTheme() {
+      document.documentElement.dataset.theme = theme;
+      document.getElementById('theme-btn').textContent =
+        theme === 'auto' ? '◐' : theme === 'dark' ? '☾' : '☀';
+    }
+    document.getElementById('theme-btn').addEventListener('click', () => {
+      theme = theme === 'auto' ? 'light' : theme === 'light' ? 'dark' : 'auto';
+      save('theme', theme); // theme stays local — each phone picks their own
+      applyTheme();
+    });
+    applyTheme();
+
+
+    // ---------- SYNC STATUS HELPERS ----------
+
+    // Update the small coloured dot next to the title.
+    // 'online' = green, 'offline' = red, '' = grey (connecting)
+    function setSyncDot(state) {
+      document.getElementById('sync-dot').className = 'sync-dot ' + state;
+    }
+
+    // Briefly replace the subtitle text with a message, then restore it.
+    // We use this to show "Partner updated ✓" without permanent UI clutter.
+    let subtitleTimer = null;
+    function flashSubtitle(msg, ms = 2500) {
+      const el = document.getElementById('subtitle');
+      el.textContent = msg;
+      clearTimeout(subtitleTimer);
+      subtitleTimer = setTimeout(() => {
+        el.textContent = 'Heading out checklist';
+      }, ms);
+    }
+
+
+    // ---------- RENDER LIST ----------
+    function render() {
+      const container = document.getElementById('items');
+      container.innerHTML = '';
+      items.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'row' + (item.done ? ' confirmed' : '');
+        row.innerHTML = `
+          <div class="emoji">${item.emoji || '•'}</div>
+          <div class="label-group">
+            <div class="label">${item.name}</div>
+            <div class="sublabel">${item.done ? '✓ ' + item.action : item.action + '?'}</div>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" ${item.done ? 'checked' : ''} data-idx="${idx}">
+            <span class="slider"></span>
+          </label>
+          <button class="icon-btn edit-only" data-remove="${idx}">✕</button>
+        `;
+        container.appendChild(row);
+      });
+
+      // Wire up checkbox changes — saveAndSync so the other phone sees it instantly
+      container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', e => {
+          const i = +e.target.dataset.idx;
+          items[i].done = e.target.checked;
+          saveAndSync(); // ← was: save('items', items)
+          render();
+        });
+      });
+
+      // Wire up remove buttons (visible in edit mode) — also synced
+      container.querySelectorAll('[data-remove]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          const i = +e.target.dataset.remove;
+          items.splice(i, 1);
+          saveAndSync(); // ← was: save('items', items)
+          render();
+        });
+      });
+
+      // Show "all set" banner when every item is done
+      const allDone = items.length > 0 && items.every(i => i.done);
+      document.getElementById('all-set-banner').classList.toggle('visible', allDone);
+    }
+    render();
+
+
+    // ---------- RESET ----------
+    function resetAll() {
+      items = items.map(i => ({ ...i, done: false }));
+      saveAndSync(); // ← was: save('items', items) — reset syncs to both phones
+      render();
+    }
+    document.getElementById('reset-btn').addEventListener('click', () => {
+      // No "are you sure" — being able to reset instantly IS the point.
+      // Pressing "I'm Home" on either phone now clears both phones.
+      resetAll();
+    });
+
+
+    // ---------- EDIT MODE ----------
+    document.getElementById('edit-btn').addEventListener('click', () => {
+      const editing = document.body.classList.toggle('editing');
+      document.getElementById('edit-btn').textContent = editing ? 'Done editing' : 'Edit list';
+    });
+
+
+    // ---------- ADD ITEM MODAL ----------
+    const modal = document.getElementById('add-modal');
+    document.getElementById('add-btn').addEventListener('click', () => {
+      document.getElementById('new-emoji').value = '';
+      document.getElementById('new-name').value = '';
+      document.getElementById('new-action').value = 'Off';
+      modal.classList.add('visible');
+    });
+    document.getElementById('cancel-add').addEventListener('click', () => {
+      modal.classList.remove('visible');
+    });
+    document.getElementById('confirm-add').addEventListener('click', () => {
+      const name   = document.getElementById('new-name').value.trim();
+      const action = document.getElementById('new-action').value.trim() || 'Off';
+      const emoji  = document.getElementById('new-emoji').value.trim() || '•';
+      if (!name) return;
+      items.push({
+        id: 'i_' + Date.now(),
+        emoji, name, action, done: false
+      });
+      saveAndSync(); // ← was: save('items', items)
+      modal.classList.remove('visible');
+      render();
+    });
+
+
+    // ---------- GEOLOCATION ----------
+    // Distance between two lat/lng points in meters (haversine formula)
+    function distanceMeters(a, b) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(b.lat - a.lat);
+      const dLng = toRad(b.lng - a.lng);
+      const lat1 = toRad(a.lat), lat2 = toRad(b.lat);
+      const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)**2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    }
+
+    // Update the meta line with friendly status
+    function updateMeta(extra) {
+      const m = document.getElementById('meta');
+      if (extra) { m.innerHTML = extra; return; }
+      if (!home) {
+        m.innerHTML = 'Tap "Set this location as home" once at home.<br>' +
+                      'Then opening the app within 100m of home auto-resets.';
+      } else {
+        m.innerHTML = `Home set to ${home.lat.toFixed(4)}, ${home.lng.toFixed(4)}.<br>` +
+                      'Auto-reset triggers within 100m.';
+      }
+    }
+    updateMeta();
+
+    // Setting home location — home coords stay local, not synced.
+    // Each phone tracks its own GPS independently.
+    document.getElementById('set-home-btn').addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        alert('Geolocation not available in this browser.');
+        return;
+      }
+      updateMeta('Getting current location…');
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          home = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          save('home', home); // local only, intentionally not synced
+          updateMeta('Saved home location.');
+          setTimeout(updateMeta, 2000);
+        },
+        err => {
+          updateMeta('Could not get location: ' + err.message);
+          setTimeout(updateMeta, 4000);
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    });
+
+    // Auto-reset check whenever the app becomes visible.
+    // resetAll() now calls saveAndSync(), so arriving home on
+    // either phone will reset the list on both phones.
+    function checkAutoReset() {
+      if (!home || !navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          const d = distanceMeters(here, home);
+          if (d < 100) {
+            // Within 100m of home — reset automatically (only if anything was done)
+            if (items.some(i => i.done)) {
+              resetAll();
+              updateMeta(`Auto-reset (you're ${Math.round(d)}m from home).`);
+              setTimeout(updateMeta, 3000);
+            }
+          }
+        },
+        () => { /* silent fail — user might have denied permission */ },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+      );
+    }
+    // Run on load and every time the tab becomes visible (returning to the app)
+    checkAutoReset();
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) checkAutoReset();
+    });
+
+
+    // ============================================================
+    //  FIREBASE REALTIME SYNC
+    //
+    //  How it works end-to-end:
+    //
+    //  1. We call ITEMS_REF.on('value', callback). Firebase calls
+    //     our callback immediately with the current cloud value,
+    //     then calls it again any time the value changes — from
+    //     either phone.
+    //
+    //  2. On the very first call (syncReady = false):
+    //     - If Firebase is empty (first-ever launch): push our
+    //       localStorage items up so the other phone can see them.
+    //     - If Firebase has data: adopt it as the source of truth
+    //       (handles the second phone joining, or returning after
+    //       being offline with no local changes).
+    //     We don't flash "Partner updated" on the initial load.
+    //
+    //  3. On every subsequent call: if the incoming data differs
+    //     from what we're showing, update items + re-render +
+    //     briefly flash "Partner updated ✓" in the subtitle.
+    //
+    //  4. We compare JSON strings before updating. Firebase also
+    //     fires the callback when WE write (it echoes our own
+    //     changes back). The JSON comparison short-circuits those
+    //     no-op updates so we don't flicker or re-render needlessly.
+    //
+    //  Offline behaviour:
+    //  Firebase queues all writes in memory (and in IndexedDB if
+    //  you enable persistence). When the connection returns the
+    //  queue is flushed automatically. The red dot tells you when
+    //  you're offline; the green dot tells you when you're back.
+    // ============================================================
+
+    let syncReady = false; // becomes true after the first Firebase value arrives
+
+    ITEMS_REF.on('value', snapshot => {
+      const raw = snapshot.val();
+
+      // Firebase can occasionally return a plain object instead of
+      // an array (e.g. if the DB was edited manually in the console,
+      // or after a delete that left a sparse array). Normalise it.
+      let remote = null;
+      if (raw !== null && raw !== undefined) {
+        remote = Array.isArray(raw) ? raw : Object.values(raw);
+      }
+
+      // ── First load ──────────────────────────────────────────────
+      if (!syncReady) {
+        syncReady = true;
+
+        if (!remote) {
+          // Firebase is empty → this is the first phone to set up.
+          // Push our localStorage state so the second phone syncs to it.
+          ITEMS_REF.set(items);
+        } else {
+          // Firebase already has data → adopt it (source of truth).
+          if (JSON.stringify(remote) !== JSON.stringify(items)) {
+            items = remote;
+            save('items', items);
+            render();
+          }
+        }
+        return; // don't flash "Partner updated" on the very first load
+      }
+
+      // ── Live update from the other phone ────────────────────────
+      if (!remote) return; // shouldn't happen in normal use
+
+      if (JSON.stringify(remote) !== JSON.stringify(items)) {
+        items = remote;
+        save('items', items);
+        render();
+        flashSubtitle('Partner updated ✓');
+      }
+      // If JSON matches, it was Firebase echoing our own write back
+      // to us — ignore it; no re-render needed.
+    });
+
+
+    // ============================================================
+    //  CONNECTION STATUS DOT
+    //
+    //  Firebase exposes a magic path '.info/connected' that is
+    //  true when there's an active WebSocket to the Firebase
+    //  server, and false when the device is offline.
+    //
+    //  Dot is green while connected, red while offline.
+    //  When offline, your writes are queued and will sync the
+    //  moment the connection returns — nothing is lost.
+    // ============================================================
+    db.ref('.info/connected').on('value', snap => {
+      setSyncDot(snap.val() ? 'online' : 'offline');
+    });
+
+
+    // ---------- SERVICE WORKER (offline support) ----------
+    // Makes the PWA load even with no internet once installed.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>
